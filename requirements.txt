@@ -1,0 +1,19 @@
+# 천리안위성 2A호 산불탐지 및 Optical Flow
+# Python >= 3.7
+
+# 필수 패키지
+numpy>=1.19.0
+netCDF4>=1.5.0
+matplotlib>=3.3.0
+scipy>=1.5.0
+
+# OpenCV (기본 - Farneback, Lucas-Kanade)
+opencv-python>=4.5.0
+
+# OpenCV Contrib (고급 optical flow - TV-L1, DIS, DeepFlow)
+# opencv-contrib-python>=4.5.0  # 선택사항, opencv-python과 충돌 가능
+
+# 추가 권장 패키지
+# scikit-image>=0.18.0  # 이미지 처리
+# pandas>=1.2.0  # 결과 분석
+# tqdm>=4.60.0  # 진행률 표시
