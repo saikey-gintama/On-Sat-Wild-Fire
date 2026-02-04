@@ -32,9 +32,15 @@ Excel 파일에서 16개 채널의 Conversion Table을 성공적으로 추출했
 
 ## 🚀 사용 방법
 
+먼저 `conversion_table/` 디렉토리에 채널별 변환 테이블을 생성합니다.
+
+```bash
+python 1_extract_conversion_table.py <gk2a_conversion_table.xlsx> --output-dir ./conversion_table
+```
+
 ### 방법 1: 기존 코드 그대로 사용 (권장)
 
-`conversion_table/` 디렉토리가 이미 포함되어 있으므로, 코드를 수정할 필요가 없습니다!
+`conversion_table/` 디렉토리에 변환 테이블(*_con_bt.txt, *_con_alb.txt)이 존재한다면, 코드를 수정할 필요가 없습니다!
 
 ```bash
 # 그냥 실행하면 됩니다
@@ -148,7 +154,7 @@ IR112: 81.9K ~ 330.1K (8,154개 정밀 값)
 나중에 다른 버전의 Conversion Table을 사용하려면:
 
 ```bash
-python extract_conversion_table.py \
+python 1_extract_conversion_table.py \
     path/to/gk-2a_ami_conversion_table_vX.X.xlsx \
     --output-dir ./conversion_table_new \
     --verify
@@ -207,7 +213,7 @@ print(f"처리 속도: {test_dn.size/elapsed:,.0f} 픽셀/초")
 - **원본 파일**: `gk-2a_ami_conversion_table_v3.0.xlsx` (2019.04.15)
 - **버전**: v3.0
 - **출처**: 국가기상위성센터
-- **추출 스크립트**: `extract_conversion_table.py`
+- **추출 스크립트**: `1_extract_conversion_table.py`
 
 ---
 
@@ -230,41 +236,42 @@ print(f"처리 속도: {test_dn.size/elapsed:,.0f} 픽셀/초")
 ''''''''''''''''''''''''''''''''''''''''''
 ''''''''''''''''''''''''''''''''''''''''''
 
-PS E:\VS python\Wild Fire> python extract_conversion_table.py "E:\VS python\Wild Fire\20190415_gk-2a ami conversion table_v3.0.xlsx" --output-dir 'E:\VS python\Wild Fire\conversion_table' --verify  
+PS E:\VS python\Wild Fire> python .\1_extract_conversion_table.py "20190415_gk-2a ami conversion table_v3.0.xlsx" --output-dir ./conversion_table --verify
 📖 Excel 파일 읽는 중: 20190415_gk-2a ami conversion table_v3.0.xlsx
 
 📊 채널별 Conversion Table 추출 중...
-  ✅ VI004: 2,048개 값 → VI004_con_alb.txt
+   ✅ 소문자 파일명 사용 (실제 NetCDF 파일명과 일치)
+  ✅ vi004: 2,048개 값 → vi004_con_alb.txt
       범위: -0.011 ~ 1.148
-  ✅ VI005: 2,048개 값 → VI005_con_alb.txt
+  ✅ vi005: 2,048개 값 → vi005_con_alb.txt
       범위: -0.011 ~ 1.156
-  ✅ VI006: 4,096개 값 → VI006_con_alb.txt
+  ✅ vi006: 4,096개 값 → vi006_con_alb.txt
       범위: -0.012 ~ 1.208
-  ✅ VI008: 8,192개 값 → VI008_con_alb.txt
+  ✅ vi008: 8,192개 값 → vi008_con_alb.txt
       범위: -0.012 ~ 1.214
-  ✅ NR013: 4,096개 값 → NR013_con_alb.txt
+  ✅ nr013: 4,096개 값 → nr013_con_alb.txt
       범위: -0.012 ~ 1.225
-  ✅ NR016: 2,048개 값 → NR016_con_alb.txt
+  ✅ nr016: 2,048개 값 → nr016_con_alb.txt
       범위: -0.013 ~ 1.307
-  ✅ SW038: 16,345개 값 → SW038_con_bt.txt
+  ✅ sw038: 16,345개 값 → sw038_con_bt.txt
       범위: 152.770 ~ 400.010
-  ✅ WV063: 4,057개 값 → WV063_con_bt.txt
+  ✅ wv063: 4,057개 값 → wv063_con_bt.txt
       범위: 134.988 ~ 330.063
-  ✅ WV069: 8,153개 값 → WV069_con_bt.txt
+  ✅ wv069: 8,153개 값 → wv069_con_bt.txt
       범위: 119.961 ~ 330.030
-  ✅ WV073: 8,153개 값 → WV073_con_bt.txt
+  ✅ wv073: 8,153개 값 → wv073_con_bt.txt
       범위: 110.053 ~ 330.036
-  ✅ IR087: 8,153개 값 → IR087_con_bt.txt
+  ✅ ir087: 8,153개 값 → ir087_con_bt.txt
       범위: 110.006 ~ 330.041
-  ✅ IR096: 8,153개 값 → IR096_con_bt.txt
+  ✅ ir096: 8,153개 값 → ir096_con_bt.txt
       범위: 99.978 ~ 330.043
-  ✅ IR105: 8,153개 값 → IR105_con_bt.txt
+  ✅ ir105: 8,153개 값 → ir105_con_bt.txt
       범위: 100.001 ~ 330.053
-  ✅ IR112: 8,154개 값 → IR112_con_bt.txt
+  ✅ ir112: 8,154개 값 → ir112_con_bt.txt
       범위: 81.853 ~ 330.052
-  ✅ IR123: 8,155개 값 → IR123_con_bt.txt
+  ✅ ir123: 8,155개 값 → ir123_con_bt.txt
       범위: 86.582 ~ 330.055
-  ✅ IR133: 8,157개 값 → IR133_con_bt.txt
+  ✅ ir133: 8,157개 값 → ir133_con_bt.txt
       범위: 75.393 ~ 330.060
 
 ✅ 완료: 16/16개 채널 추출
@@ -273,22 +280,22 @@ PS E:\VS python\Wild Fire> python extract_conversion_table.py "E:\VS python\Wild
 🔍 Conversion Table 검증 중...
 
 발견된 파일: 16개
-  IR087_con_bt.txt         :  8,153개 값, 범위 [ 110.006,  330.041]
-  IR096_con_bt.txt         :  8,153개 값, 범위 [  99.978,  330.043]
-  IR105_con_bt.txt         :  8,153개 값, 범위 [ 100.001,  330.053]
-  IR112_con_bt.txt         :  8,154개 값, 범위 [  81.853,  330.052]
-  IR123_con_bt.txt         :  8,155개 값, 범위 [  86.582,  330.055]
-  IR133_con_bt.txt         :  8,157개 값, 범위 [  75.393,  330.060]
-  NR013_con_alb.txt        :  4,096개 값, 범위 [  -0.012,    1.225]
-  NR016_con_alb.txt        :  2,048개 값, 범위 [  -0.013,    1.307]
-  SW038_con_bt.txt         : 16,345개 값, 범위 [ 152.770,  400.010]
-  VI004_con_alb.txt        :  2,048개 값, 범위 [  -0.011,    1.148]
-  VI005_con_alb.txt        :  2,048개 값, 범위 [  -0.011,    1.156]
-  VI006_con_alb.txt        :  4,096개 값, 범위 [  -0.012,    1.208]
-  VI008_con_alb.txt        :  8,192개 값, 범위 [  -0.012,    1.214]
-  WV063_con_bt.txt         :  4,057개 값, 범위 [ 134.988,  330.063]
-  WV069_con_bt.txt         :  8,153개 값, 범위 [ 119.961,  330.030]
-  WV073_con_bt.txt         :  8,153개 값, 범위 [ 110.053,  330.036]
+  ir087_con_bt.txt         :  8,153개 값, 범위 [ 110.006,  330.041]
+  ir096_con_bt.txt         :  8,153개 값, 범위 [  99.978,  330.043]
+  ir105_con_bt.txt         :  8,153개 값, 범위 [ 100.001,  330.053]
+  ir112_con_bt.txt         :  8,154개 값, 범위 [  81.853,  330.052]
+  ir123_con_bt.txt         :  8,155개 값, 범위 [  86.582,  330.055]
+  ir133_con_bt.txt         :  8,157개 값, 범위 [  75.393,  330.060]
+  nr013_con_alb.txt        :  4,096개 값, 범위 [  -0.012,    1.225]
+  nr016_con_alb.txt        :  2,048개 값, 범위 [  -0.013,    1.307]
+  sw038_con_bt.txt         : 16,345개 값, 범위 [ 152.770,  400.010]
+  vi004_con_alb.txt        :  2,048개 값, 범위 [  -0.011,    1.148]
+  vi005_con_alb.txt        :  2,048개 값, 범위 [  -0.011,    1.156]
+  vi006_con_alb.txt        :  4,096개 값, 범위 [  -0.012,    1.208]
+  vi008_con_alb.txt        :  8,192개 값, 범위 [  -0.012,    1.214]
+  wv063_con_bt.txt         :  4,057개 값, 범위 [ 134.988,  330.063]
+  wv069_con_bt.txt         :  8,153개 값, 범위 [ 119.961,  330.030]
+  wv073_con_bt.txt         :  8,153개 값, 범위 [ 110.053,  330.036]
 
 ======================================================================
 💡 사용법:
@@ -300,5 +307,8 @@ from gk2a_reader import GK2AReader
 reader = GK2AReader(conversion_table_dir=Path('./conversion_table'))
 data = reader.read_l1b_file('gk2a_ami_le1b_sw038_*.nc')
 print(f"물리값 범위: {data['data'].min():.2f} ~ {data['data'].max():.2f}")
+
+# 소문자 파일명으로 생성했으므로 자동으로 매칭됩니다:
+# sw038_con_bt.txt, ir112_con_bt.txt 등
 
 PS E:\VS python\Wild Fire> 

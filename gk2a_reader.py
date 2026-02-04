@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-천리안위성 2A호 Level 1B NetCDF 파일 읽기 및 전처리
+천리안위성 2A호 Level 1B NetCDF 파일 읽기 및 전처리 (개선 버전)
 """
 
 import numpy as np
@@ -8,14 +8,35 @@ import netCDF4 as nc
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 import warnings
+import re
 warnings.filterwarnings('ignore')
 
 
 class GK2AReader:
     """천리안위성 2A호 L1B 자료 읽기"""
     
-    # Conversion table 경로 (필요시 수정)
+    # Conversion table 경로
     CONVERSION_TABLE_DIR = Path('./conversion_table')
+    
+    # 채널명 매핑 (파일명 패턴 → 표준 채널명)
+    CHANNEL_PATTERNS = {
+        r'vi004': 'VI004',
+        r'vi005': 'VI005',
+        r'vi006': 'VI006',
+        r'vi008': 'VI008',
+        r'nr013': 'NR013',
+        r'nr016': 'NR016',
+        r'sw038': 'SW038',
+        r'wv063': 'WV063',
+        r'wv069': 'WV069',
+        r'wv073': 'WV073',
+        r'ir087': 'IR087',
+        r'ir096': 'IR096',
+        r'ir105': 'IR105',
+        r'ir112': 'IR112',
+        r'ir123': 'IR123',
+        r'ir133': 'IR133',
+    }
     
     def __init__(self, conversion_table_dir: Optional[Path] = None):
         """
@@ -24,6 +45,20 @@ class GK2AReader:
         """
         if conversion_table_dir is not None:
             self.CONVERSION_TABLE_DIR = conversion_table_dir
+    
+    def _extract_channel_from_filename(self, filename: str) -> Optional[str]:
+        """
+        파일명에서 채널명 추출
+        
+        예: 'gk2aamile1bsw038ko020lc202503221440.nc' → 'SW038'
+        """
+        filename_lower = filename.lower()
+        
+        for pattern, channel_name in self.CHANNEL_PATTERNS.items():
+            if re.search(pattern, filename_lower):
+                return channel_name
+        
+        return None
     
     def read_l1b_file(self, nc_file: Path, 
                      apply_dqf: bool = True,
@@ -50,7 +85,24 @@ class GK2AReader:
             with nc.Dataset(nc_file, 'r') as ds:
                 # 메타데이터 읽기
                 metadata = self._read_metadata(ds)
-                channel = metadata.get('channel_name', 'UNKNOWN')
+                
+                # ✅ 개선: 여러 방법으로 채널명 추출 시도
+                channel = None
+                
+                # 1) 메타데이터에서 추출
+                for attr_name in ['channel_name', 'channel', 'band_id', 'band_name']:
+                    if attr_name in metadata:
+                        channel = str(metadata[attr_name]).upper()
+                        break
+                
+                # 2) 파일명에서 추출
+                if channel is None or channel == 'UNKNOWN':
+                    channel = self._extract_channel_from_filename(nc_file.name)
+                
+                # 3) 여전히 없으면 경고
+                if channel is None:
+                    print(f"  ⚠️ 채널명을 찾을 수 없음: {nc_file.name}")
+                    channel = 'UNKNOWN'
                 
                 # image_pixel_values 읽기
                 if 'image_pixel_values' not in ds.variables:
@@ -169,13 +221,14 @@ class GK2AReader:
             try:
                 conversion_table = np.loadtxt(ct_file, dtype=np.float32)
                 # 픽셀값을 인덱스로 사용하여 변환
-                physical_values = conversion_table[pixel_values]
+                idx = np.clip(pixel_values, 0, len(conversion_table) - 1)
+                physical_values = conversion_table[idx]
                 print(f"  → {channel} {unit} 변환 완료 (range: {physical_values.min():.2f} ~ {physical_values.max():.2f})")
                 return physical_values
             except Exception as e:
-                print(f"  경고: Conversion table 읽기 실패 ({ct_file.name}): {e}")
+                print(f"  ⚠️ Conversion table 읽기 실패 ({ct_file.name}): {e}")
         else:
-            print(f"  경고: Conversion table 없음 ({ct_file.name}), DN 값 사용")
+            print(f"  ⚠️ Conversion table 없음 ({ct_file.name}), DN 값 사용")
         
         # Conversion table이 없으면 DN 값 반환
         return pixel_values.astype(np.float32)
@@ -277,68 +330,21 @@ def batch_read_channels(file_dict: Dict[str, Path],
     return result
 
 
-def create_sample_conversion_table():
-    """
-    샘플 Conversion Table 생성 (실제 값은 매뉴얼의 Table 참조)
-    """
-    output_dir = Path('./conversion_table')
-    output_dir.mkdir(exist_ok=True)
-    
-    print("샘플 Conversion Table 생성 중...")
-    
-    # SW038 (14 bits, 0-16383)
-    # 간단한 선형 변환: DN → BT (200K ~ 400K)
-    sw038_bt = np.linspace(200, 400, 2**14)
-    np.savetxt(output_dir / 'SW038_con_bt.txt', sw038_bt, fmt='%.6f')
-    print(f"  생성: SW038_con_bt.txt (14-bit, {len(sw038_bt)} values)")
-    
-    # IR112 (13 bits, 0-8191)
-    ir112_bt = np.linspace(200, 320, 2**13)
-    np.savetxt(output_dir / 'IR112_con_bt.txt', ir112_bt, fmt='%.6f')
-    print(f"  생성: IR112_con_bt.txt (13-bit, {len(ir112_bt)} values)")
-    
-    # VI006 (12 bits, 0-4095)
-    vi006_alb = np.linspace(0, 1.5, 2**12)
-    np.savetxt(output_dir / 'VI006_con_alb.txt', vi006_alb, fmt='%.6f')
-    print(f"  생성: VI006_con_alb.txt (12-bit, {len(vi006_alb)} values)")
-    
-    print(f"\n완료! Conversion table 저장: {output_dir}")
-    print("주의: 이것은 샘플입니다. 실제 값은 GK2A 공식 문서를 참조하세요.")
-
-
 if __name__ == '__main__':
-    # 샘플 Conversion Table 생성
-    create_sample_conversion_table()
-    
-    # 사용 예제
-    print("\n" + "="*60)
-    print("사용 예제:")
-    print("="*60)
-    
-    example_code = """
-# 단일 파일 읽기
-from gk2a_reader import GK2AReader
+    # 테스트 코드
+    required = [
+        GK2AReader.CONVERSION_TABLE_DIR / 'SW038_con_bt.txt',
+        GK2AReader.CONVERSION_TABLE_DIR / 'IR112_con_bt.txt',
+        GK2AReader.CONVERSION_TABLE_DIR / 'VI006_con_alb.txt',
+    ]
 
-reader = GK2AReader(conversion_table_dir=Path('./conversion_table'))
-data = reader.read_l1b_file(Path('gk2a_ami_le1b_sw038_fd020ge_202301010300.nc'))
+    missing = [p for p in required if not p.exists()]
+    if missing:
+        print('[ERROR] conversion_table이 없습니다. 아래 파일을 먼저 생성하세요:')
+        for p in missing:
+            print(f'  - {p}')
+        print('\n다음 스크립트로 생성할 수 있습니다:')
+        print('  python 1_extract_conversion_table.py <gk2a_conversion_table.xlsx> --output-dir ./conversion_table')
+        raise SystemExit(1)
 
-print(f"Channel: {data['channel']}")
-print(f"Shape: {data['data'].shape}")
-print(f"Range: {data['data'].min():.2f} ~ {data['data'].max():.2f}")
-
-# 다중 채널 읽기
-from gk2a_reader import batch_read_channels
-
-files = {
-    'SW038': Path('gk2a_ami_le1b_sw038_fd020ge_202301010300.nc'),
-    'IR112': Path('gk2a_ami_le1b_ir112_fd020ge_202301010300.nc'),
-    'VI006': Path('gk2a_ami_le1b_vi006_fd005ge_202301010300.nc')
-}
-
-result = batch_read_channels(files, conversion_table_dir=Path('./conversion_table'))
-
-print(f"SW038 BT: {result['sw038'].shape}")
-print(f"IR112 BT: {result['ir112'].shape}")
-print(f"BTD: {result['btd'].shape}")
-"""
-    print(example_code)
+    print('✅ conversion_table 확인 완료')

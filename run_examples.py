@@ -6,7 +6,7 @@
 from pathlib import Path
 import numpy as np
 from fire_detection_optical_flow import FireDetector, OpticalFlowCalculator, FireFlowVisualizer
-from gk2a_reader import GK2AReader, batch_read_channels, create_sample_conversion_table
+from gk2a_reader import GK2AReader, batch_read_channels
 
 
 def example_1_simple_detection():
@@ -132,16 +132,20 @@ def example_2_optical_flow():
                     avg_flow = flow_vectors.mean(axis=0)
                     print(f"   평균 flow: ({avg_flow[0]:.1f}, {avg_flow[1]:.1f}) 픽셀")
                     print(f"   추적 점: {len(flow_vectors)}개")
+                    avg_speed = result['magnitude'].mean()
                 else:
-                    # Dense flow
+                    # Dense flow - flow는 (H, W, 2) shape
                     flow = result['flow']
-                    # 화재 영역의 평균 flow
+                    # 화재 영역의 평균 flow - (N, 2) shape의 2D 배열
                     fire_flow = flow[fire_mask]
-                    avg_flow_x = fire_flow[:, :, 0].mean()
-                    avg_flow_y = fire_flow[:, :, 1].mean()
+                    avg_flow_x = fire_flow[:, 0].mean()
+                    avg_flow_y = fire_flow[:, 1].mean()
                     print(f"   화재영역 평균 flow: ({avg_flow_x:.1f}, {avg_flow_y:.1f}) 픽셀")
+
+                    # magnitude도 fire_mask로 필터링
+                    avg_speed = result['magnitude'][fire_mask].mean()
                     
-                print(f"   평균 속도: {result['magnitude'].mean():.2f} 픽셀/프레임")
+                print(f"   평균 속도: {avg_speed:.2f} 픽셀/프레임")
             else:
                 print(f"   Flow 계산 실패")
                 
@@ -155,24 +159,35 @@ def example_3_batch_processing():
     print("예제 3: 배치 처리 (NetCDF 파일)")
     print("="*70)
     
-    # 1. Conversion table 생성
+    # 1. Conversion table 확인
     print("\n1. Conversion Table 확인...")
     ct_dir = Path('./conversion_table')
-    if not ct_dir.exists() or not list(ct_dir.glob('*.txt')):
-        print("   Conversion Table이 없습니다. 샘플을 생성합니다...")
-        create_sample_conversion_table()
-    else:
-        print(f"   존재: {len(list(ct_dir.glob('*.txt')))}개 파일")
-    
+
+    required = [
+        ct_dir / 'SW038_con_bt.txt',
+        ct_dir / 'IR112_con_bt.txt',
+        ct_dir / 'VI006_con_alb.txt',
+    ]
+    missing = [f for f in required if not f.exists()]
+    if missing:
+        print("   [ERROR] conversion_table이 없습니다. 먼저 아래 파일을 생성하세요:")
+        for f in missing:
+            print(f"     - {f}")
+        print("\n   생성 방법:")
+        print("     python 1_extract_conversion_table.py <gk2a_conversion_table.xlsx> --output-dir ./conversion_table")
+        return
+
+    print(f"   OK: {len(list(ct_dir.glob('*.txt')))}개 파일")
+
     # 2. NetCDF 파일 찾기
     print("\n2. NetCDF 파일 검색...")
-    data_dir = Path('./data')  # 실제 데이터 경로로 변경
+    data_dir = Path('./files')  # 실제 데이터 경로로 변경
     
     if not data_dir.exists():
         print(f"   경고: {data_dir} 디렉토리가 없습니다.")
         print("   실제 데이터로 테스트하려면:")
-        print("     mkdir -p ./data")
-        print("     # GK2A NetCDF 파일을 ./data 에 복사")
+        print("     mkdir -p ./files")
+        print("     # GK2A NetCDF 파일을 ./files 에 복사")
         print("\n   [시뮬레이션 모드]")
         return
     
@@ -211,9 +226,9 @@ def example_4_multi_channel():
     
     # 실제 파일 경로 (예시)
     files = {
-        'SW038': Path('./data/gk2a_ami_le1b_sw038_fd020ge_202301010300.nc'),
-        'IR112': Path('./data/gk2a_ami_le1b_ir112_fd020ge_202301010300.nc'),
-        'VI006': Path('./data/gk2a_ami_le1b_vi006_fd005ge_202301010300.nc')
+        'SW038': Path('./files/gk2aamile1bsw038ko020lc202503221440.nc'),
+        'IR112': Path('./files/gk2aamile1bir112ko020lc202503221440.nc'),
+        'VI006': Path('./files/gk2aamile1bvi006ko005lc202503221440.nc')
     }
     
     # 파일 존재 확인
@@ -317,3 +332,38 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
+
+
+
+'''
+''''''''''''''''''''''''''''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+'''''''''''''''' 출력 예시 ''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+
+======================================================================
+예제 1: 간단한 산불탐지
+======================================================================
+
+1. 샘플 데이터 생성...
+   배경 온도 - SWIR: 285.0K, TIR: 280.0K
+   산불 지점: 5개
+
+2. 산불 탐지 수행...
+
+3. 탐지 결과:
+   절대산불: 5개 픽셀
+   산불후보: 266,416개 픽셀
+   최종산불: 5개 픽셀
+   BTD 범위: -22.8 ~ 65.7 K
+
+시각화 저장: example_1_detection.png
+
+
+
+'''

@@ -77,13 +77,16 @@ pip install opencv-contrib-python
 
 ### 3. Conversion Table 준비
 
-#### Option A: 샘플 생성 (테스트용)
+이 프로젝트는 **conversion_table/ 디렉토리에 DN→물리값 변환 테이블(*_con_bt.txt, *_con_alb.txt)이 이미 존재**한다는 가정 하에 동작합니다.
+
+#### 변환 테이블 생성 (권장)
+국가기상위성센터에서 제공하는 **GK2A AMI DN 변환표(엑셀)**로부터 추출해 생성합니다.
+
 ```bash
-python gk2a_reader.py
+python 1_extract_conversion_table.py <gk2a_conversion_table.xlsx> --output-dir ./conversion_table
 ```
 
-#### Option B: 실제 테이블 사용 (권장)
-국가기상위성센터에서 제공하는 실제 Conversion Table을 다운로드:
+생성 결과 예시:
 ```
 conversion_table/
 ├── SW038_con_bt.txt

@@ -13,8 +13,8 @@ pip install opencv-contrib-python
 
 ### 2단계: Conversion Table 준비
 ```bash
-# 샘플 테이블 생성 (테스트용)
-python gk2a_reader.py
+# 변환 테이블 생성 (권장)
+python 1_extract_conversion_table.py <gk2a_conversion_table.xlsx> --output-dir ./conversion_table
 ```
 
 또는 실제 Conversion Table 다운로드 후:
@@ -87,8 +87,8 @@ pip install opencv-contrib-python
 
 ### Q3: Conversion Table 오류
 ```bash
-# 샘플 테이블 재생성
-python gk2a_reader.py
+# 변환 테이블 재생성
+python 1_extract_conversion_table.py <gk2a_conversion_table.xlsx> --output-dir ./conversion_table
 ```
 
 ### Q4: NetCDF 파일이 없음

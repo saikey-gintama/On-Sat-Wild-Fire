@@ -1,2 +1,4 @@
 # raw data
 files/
+__pycache__
+output/

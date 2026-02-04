@@ -12,7 +12,7 @@
 2. **gk2a_reader.py** (12 KB)
    - `GK2AReader`: NetCDF Level 1B 파일 읽기
    - DQF 처리, Bit masking, 물리값 변환
-   - Conversion table 샘플 생성 기능
+   - Conversion table 추출 스크립트
 
 3. **run_examples.py** (11 KB)
    - 4가지 실행 예제
@@ -115,7 +115,7 @@ urban_baresoil_test(ndvi, nbr, thresholds)
 **참고**: ATBD 2.4.6, 수식 (16)-(19)
 
 ### 4. 실제 Conversion Table (Priority: HIGH)
-**현재 상태**: 선형 근사 샘플
+**현재 상태**: 공식 엑셀 기반 추출(가능)
 
 **필요한 것**:
 - GK2A 공식 Conversion Table 다운로드
@@ -178,7 +178,7 @@ stable_fire = check_continuity(
 | **Cloud Mask (L2)** | 구름 제거 | ❌ **필요** |
 | **DEM** | 고도영향 저감 | ❌ **필요** |
 | **Solar Zenith Angle** | 주야간 구분 | ⚠️ 메타데이터 |
-| **Conversion Table** | 물리값 변환 | ⚠️ 샘플 사용 중 |
+| **Conversion Table** | 물리값 변환 | ✅ 공식 테이블 사용 |
 | Latitude/Longitude | 위치 정보 | ⚠️ 간소화 |
 | Land/Sea Mask | 육지 필터링 | ⚠️ 미사용 |
 
@@ -192,7 +192,7 @@ stable_fire = check_continuity(
 1. **산악지역 성능 저하**: DEM 없어 고도영향 미보정
 2. **구름 주변 오탐지**: 구름마스크 미적용
 3. **주간 도심지 오탐지**: NDVI/NBR 미사용
-4. **물리값 부정확**: 샘플 Conversion Table
+4. **물리값 부정확**: 공식 Conversion Table
 
 ## 🎯 권장 개선 순서
 
@@ -218,7 +218,7 @@ stable_fire = check_continuity(
 ```bash
 # 1. 환경 설정
 pip install -r requirements.txt
-python gk2a_reader.py  # Conversion table 생성
+python 1_extract_conversion_table.py <gk2a_conversion_table.xlsx> --output-dir ./conversion_table  # Conversion table 생성
 
 # 2. 실행 (샘플 데이터)
 python run_examples.py
@@ -272,9 +272,136 @@ python fire_detection_optical_flow.py ./data \
 5. ⚠️ Calibration 계수 문서
 6. ⚠️ 산업열 지역 좌표 리스트
 
----
 
-**제작**: Claude (Anthropic)
-**버전**: 1.0
-**날짜**: 2026-02-03
-**기반**: GK2A FF ATBD v1.1 (2024.05.13)
+
+
+
+''''''''''''''''''''''''''''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+'''''''''''''''' 출력 예시 ''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+''''''''''''''''''''''''''''''''''''''''''
+
+PS E:\VS python\Wild Fire> python ./2_fire_detection_optical_flow.py "./files" --conversion-table-dir "./conversion_table" --output-dir "./output_fb" --time-delta 2 --flow-method farneback --max-frames 10
+발견된 SW038/IR112 pair: 90개
+Optical Flow 방법: farneback
+시간 간격: 2분
+conversion_table: E:\VS python\Wild Fire\conversion_table
+매칭된 pair: 10개
+첫 프레임: 2025-03-22 14:00 | 마지막 프레임: 2025-03-22 14:18
+Optical Flow 시간 간격: 2분 (timestamp 기준 매칭)
+
+처리 중: 202503221400 | gk2aamile1bsw038ko020lc202503221400.nc + gk2aamile1bir112ko020lc202503221400.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221400.nc
+  → SW038 BT 변환 완료 (range: 226.02 ~ 314.01)
+
+읽는 중: gk2aamile1bir112ko020lc202503221400.nc
+  → IR112 BT 변환 완료 (range: 225.26 ~ 294.24)
+
+BTD 계산 완료 (range: -6.74 ~ 28.35)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221400.png
+
+처리 중: 202503221402 | gk2aamile1bsw038ko020lc202503221402.nc + gk2aamile1bir112ko020lc202503221402.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221402.nc
+  → SW038 BT 변환 완료 (range: 227.12 ~ 314.83)
+
+읽는 중: gk2aamile1bir112ko020lc202503221402.nc
+  → IR112 BT 변환 완료 (range: 225.35 ~ 294.24)
+
+BTD 계산 완료 (range: -7.05 ~ 28.95)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221402.png
+
+처리 중: 202503221404 | gk2aamile1bsw038ko020lc202503221404.nc + gk2aamile1bir112ko020lc202503221404.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221404.nc
+  → SW038 BT 변환 완료 (range: 224.84 ~ 316.00)
+
+읽는 중: gk2aamile1bir112ko020lc202503221404.nc
+  → IR112 BT 변환 완료 (range: 225.41 ~ 294.21)
+
+BTD 계산 완료 (range: -7.08 ~ 30.05)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221404.png
+
+처리 중: 202503221406 | gk2aamile1bsw038ko020lc202503221406.nc + gk2aamile1bir112ko020lc202503221406.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221406.nc
+  → SW038 BT 변환 완료 (range: 226.02 ~ 313.09)
+
+읽는 중: gk2aamile1bir112ko020lc202503221406.nc
+  → IR112 BT 변환 완료 (range: 225.53 ~ 294.20)
+
+BTD 계산 완료 (range: -6.67 ~ 27.36)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221406.png
+
+처리 중: 202503221408 | gk2aamile1bsw038ko020lc202503221408.nc + gk2aamile1bir112ko020lc202503221408.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221408.nc
+  → SW038 BT 변환 완료 (range: 226.02 ~ 312.43)
+
+읽는 중: gk2aamile1bir112ko020lc202503221408.nc
+  → IR112 BT 변환 완료 (range: 225.65 ~ 294.23)
+
+BTD 계산 완료 (range: -6.94 ~ 26.58)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221408.png
+
+처리 중: 202503221410 | gk2aamile1bsw038ko020lc202503221410.nc + gk2aamile1bir112ko020lc202503221410.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221410.nc
+  → SW038 BT 변환 완료 (range: 224.84 ~ 311.63)
+
+읽는 중: gk2aamile1bir112ko020lc202503221410.nc
+  → IR112 BT 변환 완료 (range: 225.59 ~ 294.25)
+
+BTD 계산 완료 (range: -7.82 ~ 27.27)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221410.png
+
+처리 중: 202503221412 | gk2aamile1bsw038ko020lc202503221412.nc + gk2aamile1bir112ko020lc202503221412.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221412.nc
+  → SW038 BT 변환 완료 (range: 226.02 ~ 310.14)
+
+읽는 중: gk2aamile1bir112ko020lc202503221412.nc
+  → IR112 BT 변환 완료 (range: 225.74 ~ 294.23)
+
+BTD 계산 완료 (range: -7.69 ~ 25.05)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221412.png
+
+처리 중: 202503221414 | gk2aamile1bsw038ko020lc202503221414.nc + gk2aamile1bir112ko020lc202503221414.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221414.nc
+  → SW038 BT 변환 완료 (range: 227.12 ~ 309.28)
+
+읽는 중: gk2aamile1bir112ko020lc202503221414.nc
+  → IR112 BT 변환 완료 (range: 226.15 ~ 294.21)
+
+BTD 계산 완료 (range: -7.49 ~ 29.26)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221414.png
+
+처리 중: 202503221416 | gk2aamile1bsw038ko020lc202503221416.nc + gk2aamile1bir112ko020lc202503221416.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221416.nc
+  → SW038 BT 변환 완료 (range: 227.12 ~ 309.30)
+
+읽는 중: gk2aamile1bir112ko020lc202503221416.nc
+  → IR112 BT 변환 완료 (range: 226.48 ~ 294.24)
+
+BTD 계산 완료 (range: -7.47 ~ 26.69)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221416.png
+
+처리 중: 202503221418 | gk2aamile1bsw038ko020lc202503221418.nc + gk2aamile1bir112ko020lc202503221418.nc
+
+읽는 중: gk2aamile1bsw038ko020lc202503221418.nc
+  → SW038 BT 변환 완료 (range: 230.01 ~ 308.81)
+
+읽는 중: gk2aamile1bir112ko020lc202503221418.nc
+  → IR112 BT 변환 완료 (range: 226.54 ~ 294.23)
+
+BTD 계산 완료 (range: -6.94 ~ 26.62)
+저장 완료: output_fb\fire_flow_gk2aamile1bsw038ko020lc202503221418.png
+
+완료! 결과는 output_fb에 저장되었습니다.
+PS E:\VS python\Wild Fire>
