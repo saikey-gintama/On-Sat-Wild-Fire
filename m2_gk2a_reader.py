@@ -12,31 +12,51 @@ import re
 warnings.filterwarnings('ignore')
 
 
+
+def latlon_from_lincol_geos(resolution, line, column):
+    degtorad = np.pi / 180.0
+
+    if resolution == 0.5:
+        COFF, CFAC = 11000.5, 8.170135561335742e7
+        LOFF, LFAC = 11000.5, 8.170135561335742e7
+    elif resolution == 1.0:
+        COFF, CFAC = 5500.5, 4.0850677806678705e7
+        LOFF, LFAC = 5500.5, 4.0850677806678705e7
+    else:  # 2.0 km
+        COFF, CFAC = 2750.5, 2.0425338903339352e7
+        LOFF, LFAC = 2750.5, 2.0425338903339352e7
+
+    sub_lon = 128.2 * degtorad
+
+    x = degtorad * ((column - COFF) * 2**16 / CFAC)
+    y = degtorad * ((line - LOFF) * 2**16 / LFAC)
+
+    Sd = np.sqrt(
+        (42164.0 * np.cos(x) * np.cos(y))**2
+        - (np.cos(y)**2 + 1.006739501 * np.sin(y)**2) * 1737122264
+    )
+    Sn = (
+        42164.0 * np.cos(x) * np.cos(y) - Sd
+    ) / (np.cos(y)**2 + 1.006739501 * np.sin(y)**2)
+
+    S1 = 42164.0 - Sn * np.cos(x) * np.cos(y)
+    S2 = Sn * np.sin(x) * np.cos(y)
+    S3 = -Sn * np.sin(y)
+
+    Sxy = np.sqrt(S1**2 + S2**2)
+
+    lon = (np.arctan2(S2, S1) + sub_lon) / degtorad
+    lat = np.arctan(1.006739501 * S3 / Sxy) / degtorad
+
+    return lat, lon
+
+
+
 class GK2AReader:
     """천리안위성 2A호 L1B 자료 읽기"""
     
     # Conversion table 경로
     CONVERSION_TABLE_DIR = Path('./conversion_table')
-    
-    # 채널명 매핑 (파일명 패턴 → 표준 채널명)
-    CHANNEL_PATTERNS = {
-        r'vi004': 'VI004',
-        r'vi005': 'VI005',
-        r'vi006': 'VI006',
-        r'vi008': 'VI008',
-        r'nr013': 'NR013',
-        r'nr016': 'NR016',
-        r'sw038': 'SW038',
-        r'wv063': 'WV063',
-        r'wv069': 'WV069',
-        r'wv073': 'WV073',
-        r'ir087': 'IR087',
-        r'ir096': 'IR096',
-        r'ir105': 'IR105',
-        r'ir112': 'IR112',
-        r'ir123': 'IR123',
-        r'ir133': 'IR133',
-    }
     
     def __init__(self, conversion_table_dir: Optional[Path] = None):
         """
@@ -50,12 +70,10 @@ class GK2AReader:
         """
         파일명에서 채널명 추출
         
-        예: 'gk2aamile1bsw038ko020lc202503221440.nc' → 'SW038'
+        예: 'gk2aamile1bsw038ko020lc202503221440.nc' → 'sw038'
         """
-        filename_lower = filename.lower()
-        
         for pattern, channel_name in self.CHANNEL_PATTERNS.items():
-            if re.search(pattern, filename_lower):
+            if re.search(pattern, filename):
                 return channel_name
         
         return None
@@ -74,7 +92,7 @@ class GK2AReader:
         Returns:
             dict: {
                 'data': 밝기온도 또는 반사율 (2D array),
-                'channel': 채널명 (예: 'SW038'),
+                'channel': 채널명 (예: 'sw038'),
                 'lat': 위도 (2D array, 옵션),
                 'lon': 경도 (2D array, 옵션),
                 'time': 관측시각,
@@ -180,17 +198,17 @@ class GK2AReader:
         채널별 bit mask 적용
         
         Bit size per pixel (Table 2.11):
-        - VI004, VI005, NR016: 11 bits
-        - VI006, NR013, WV063: 12 bits
-        - SW038: 14 bits
+        - vi004, vi005, nr016: 11 bits
+        - vi006, nr013, wv063: 12 bits
+        - sw038: 14 bits
         - Others: 13 bits
         """
         # 채널별 bit mask 결정
-        if channel in ['VI004', 'VI005', 'NR016']:
+        if channel in ['vi004', 'vi005', 'nr016']:
             mask = 0b0000011111111111  # 11 bits
-        elif channel in ['VI006', 'NR013', 'WV063']:
+        elif channel in ['vi006', 'nr013', 'wv063']:
             mask = 0b0000111111111111  # 12 bits
-        elif channel == 'SW038':
+        elif channel == 'sw038':
             mask = 0b0011111111111111  # 14 bits
         else:
             mask = 0b0001111111111111  # 13 bits (default)
@@ -207,7 +225,7 @@ class GK2AReader:
         - 적외: Brightness Temperature (밝기온도)
         """
         # Conversion table 파일명 결정
-        if channel.startswith('VI') or channel.startswith('NR'):
+        if channel.startswith('vi') or channel.startswith('nr'):
             # Albedo 변환
             ct_file = self.CONVERSION_TABLE_DIR / f'{channel}_con_alb.txt'
             unit = 'Albedo'
@@ -233,56 +251,37 @@ class GK2AReader:
         # Conversion table이 없으면 DN 값 반환
         return pixel_values.astype(np.float32)
     
-    def _calculate_latlon(self, 
-                         ds: nc.Dataset,
-                         metadata: Dict) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+    def _calculate_latlon(self, ds, metadata):
         """
-        위경도 계산 (GEOS projection)
-        
-        GEOS projection parameters:
-        - sub_longitude: 위성 위치 경도
-        - cfac, lfac: scaling factors
-        - coff, loff: offsets
-        - nominal_satellite_height: 위성 고도
+        GK2A GEOS projection → lat/lon
+        (공식 sample_code2 기반)
         """
-        try:
-            # Projection parameters
-            sub_lon = metadata.get('sub_longitude', 128.2) * np.pi / 180  # radian
-            cfac = metadata.get('cfac')
-            lfac = metadata.get('lfac')
-            coff = metadata.get('coff')
-            loff = metadata.get('loff')
-            
-            if None in [cfac, lfac, coff, loff]:
-                return None, None
-            
-            # Image dimensions
-            n_cols = metadata.get('number_of_columns')
-            n_lines = metadata.get('number_of_lines')
-            
-            if None in [n_cols, n_lines]:
-                return None, None
-            
-            # Column, Line indices
-            cols = np.arange(n_cols)
-            lines = np.arange(n_lines)
-            col_grid, line_grid = np.meshgrid(cols, lines)
-            
-            # GEOS → Geographic coordinates 변환
-            # (간단한 근사식, 정확한 구현은 매뉴얼 참조)
-            x = np.deg2rad((col_grid - coff) * (2**16) / cfac)
-            y = np.deg2rad((line_grid - loff) * (2**16) / lfac)
-            
-            # Simplified lat/lon calculation
-            # (실제로는 더 복잡한 변환 필요)
-            lon = np.rad2deg(x + sub_lon)
-            lat = np.rad2deg(y)
-            
-            return lat, lon
-            
-        except Exception as e:
-            print(f"  경고: 위경도 계산 실패: {e}")
+        n_cols = metadata.get('number_of_columns')
+        n_lines = metadata.get('number_of_lines')
+
+        if n_cols is None or n_lines is None:
             return None, None
+
+        # 해상도 판별 (column 수 기준)
+        if n_cols >= 22000:
+            resolution = 0.5
+        elif n_cols >= 11000:
+            resolution = 1.0
+        else:
+            resolution = 2.0
+
+        cols = np.arange(n_cols, dtype=np.float32)
+        lines = np.arange(n_lines, dtype=np.float32)
+        col_grid, line_grid = np.meshgrid(cols, lines)
+
+        lat, lon = latlon_from_lincol_geos(
+            resolution,
+            line_grid,
+            col_grid
+        )
+
+        return lat, lon
+
 
 
 def batch_read_channels(file_dict: Dict[str, Path],
@@ -291,7 +290,7 @@ def batch_read_channels(file_dict: Dict[str, Path],
     여러 채널 파일을 한번에 읽기
     
     Args:
-        file_dict: {'SW038': Path, 'IR112': Path, 'VI006': Path, ...}
+        file_dict: {'sw038': Path, 'ir112': Path, 'vi006': Path, ...}
         conversion_table_dir: Conversion table 디렉토리
         
     Returns:
@@ -299,7 +298,8 @@ def batch_read_channels(file_dict: Dict[str, Path],
             'sw038': 2D array (밝기온도),
             'ir112': 2D array (밝기온도),
             'vi006': 2D array (반사율),
-            'btd': 2D array (SW038 - IR112),
+            'vi008': 2D array (반사율),
+            'btd': 2D array (sw038 - ir112),
             'metadata': dict
         }
     """
@@ -313,14 +313,14 @@ def batch_read_channels(file_dict: Dict[str, Path],
         data_dict = reader.read_l1b_file(nc_file)
         
         if data_dict is not None:
-            result[channel_key.lower()] = data_dict['data']
+            result[channel_key] = data_dict['data']
             
             if metadata is None:
                 metadata = data_dict['metadata']
                 result['lat'] = data_dict['lat']
                 result['lon'] = data_dict['lon']
     
-    # BTD 계산 (SW038 - IR112)
+    # BTD 계산 (sw038 - ir112)
     if 'sw038' in result and 'ir112' in result:
         result['btd'] = result['sw038'] - result['ir112']
         print(f"\nBTD 계산 완료 (range: {result['btd'].min():.2f} ~ {result['btd'].max():.2f})")
@@ -333,9 +333,10 @@ def batch_read_channels(file_dict: Dict[str, Path],
 if __name__ == '__main__':
     # 테스트 코드
     required = [
-        GK2AReader.CONVERSION_TABLE_DIR / 'SW038_con_bt.txt',
-        GK2AReader.CONVERSION_TABLE_DIR / 'IR112_con_bt.txt',
-        GK2AReader.CONVERSION_TABLE_DIR / 'VI006_con_alb.txt',
+        GK2AReader.CONVERSION_TABLE_DIR / 'sw038_con_bt.txt',
+        GK2AReader.CONVERSION_TABLE_DIR / 'ir112_con_bt.txt',
+        GK2AReader.CONVERSION_TABLE_DIR / 'vi006_con_alb.txt',
+        GK2AReader.CONVERSION_TABLE_DIR / 'vi008_con_alb.txt',
     ]
 
     missing = [p for p in required if not p.exists()]

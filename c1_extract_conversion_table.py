@@ -9,14 +9,13 @@ import numpy as np
 from pathlib import Path
 
 
-def extract_conversion_tables(excel_file: Path, output_dir: Path, lowercase: bool = True):
+def extract_conversion_tables(excel_file: Path, output_dir: Path):
     """
     Excel 파일에서 Conversion Table 추출
     
     Args:
         excel_file: GK2A AMI Conversion Table Excel 파일
         output_dir: 출력 디렉토리
-        lowercase: True면 소문자로 저장 (기본값)
     """
     output_dir.mkdir(exist_ok=True, parents=True)
     
@@ -27,27 +26,25 @@ def extract_conversion_tables(excel_file: Path, output_dir: Path, lowercase: boo
     
     # 채널 매핑 (컬럼명 → 채널명)
     channel_mapping = {
-        'VIS 0.4': ('VI004', 'alb'),   # Albedo
-        'VIS 0.5': ('VI005', 'alb'),
-        'VIS 0.6': ('VI006', 'alb'),
-        'VIS 0.8': ('VI008', 'alb'),
-        'NIR 1.3': ('NR013', 'alb'),
-        'NIR 1.6': ('NR016', 'alb'),
-        'IR 3.8': ('SW038', 'bt'),     # Brightness Temperature
-        'IR 6.3': ('WV063', 'bt'),
-        'IR 6.9': ('WV069', 'bt'),
-        'IR 7.3': ('WV073', 'bt'),
-        'IR 8.7': ('IR087', 'bt'),
-        'IR 9.6': ('IR096', 'bt'),
-        'IR 10.5': ('IR105', 'bt'),
-        'IR 11.2': ('IR112', 'bt'),
-        'IR 12.3': ('IR123', 'bt'),
-        'IR 13.3': ('IR133', 'bt'),
+        'VIS 0.4': ('vi004', 'alb'),   # Albedo
+        'VIS 0.5': ('vi005', 'alb'),
+        'VIS 0.6': ('vi006', 'alb'),
+        'VIS 0.8': ('vi008', 'alb'),
+        'NIR 1.3': ('nr013', 'alb'),
+        'NIR 1.6': ('nr016', 'alb'),
+        'IR 3.8': ('sw038', 'bt'),     # Brightness Temperature
+        'IR 6.3': ('wv063', 'bt'),
+        'IR 6.9': ('wv069', 'bt'),
+        'IR 7.3': ('wv073', 'bt'),
+        'IR 8.7': ('ir087', 'bt'),
+        'IR 9.6': ('ir096', 'bt'),
+        'IR 10.5': ('ir105', 'bt'),
+        'IR 11.2': ('ir112', 'bt'),
+        'IR 12.3': ('ir123', 'bt'),
+        'IR 13.3': ('ir133', 'bt'),
     }
     
     print(f"\n📊 채널별 Conversion Table 추출 중...")
-    if lowercase:
-        print("   ✅ 소문자 파일명 사용 (실제 NetCDF 파일명과 일치)")
     
     extracted_count = 0
     
@@ -106,17 +103,11 @@ def extract_conversion_tables(excel_file: Path, output_dir: Path, lowercase: boo
             sorted_idx = count_values.sort_values().index
             sorted_values = physical_values.loc[sorted_idx].values
             
-            # 파일명 결정 (대소문자)
+            # 파일명 결정
             suffix = 'con_alb' if data_type == 'alb' else 'con_bt'
             
-            if lowercase:
-                # 소문자로 저장 (실제 파일명과 일치)
-                output_file = output_dir / f'{channel_name.lower()}_{suffix}.txt'
-                display_name = channel_name.lower()
-            else:
-                # 대문자로 저장 (기존 방식)
-                output_file = output_dir / f'{channel_name}_{suffix}.txt'
-                display_name = channel_name
+            output_file = output_dir / f'{channel_name}_{suffix}.txt'
+            display_name = channel_name
             
             np.savetxt(output_file, sorted_values, fmt='%.6f')
             
@@ -168,9 +159,6 @@ if __name__ == '__main__':
                        help='출력 디렉토리 (기본값: ./conversion_table)')
     parser.add_argument('--verify', action='store_true',
                        help='추출 후 검증 수행')
-    parser.add_argument('--uppercase', action='store_true',
-                       help='대문자 파일명 사용 (기본값: 소문자)')
-    
     args = parser.parse_args()
     
     # Excel 파일 존재 확인
@@ -178,28 +166,12 @@ if __name__ == '__main__':
         print(f"❌ 오류: {args.excel_file} 파일을 찾을 수 없습니다.")
         exit(1)
     
-    # 추출 (기본적으로 소문자)
+    # 추출
     extract_conversion_tables(
         args.excel_file, 
-        args.output_dir,
-        lowercase=not args.uppercase
+        args.output_dir
     )
     
     # 검증
     if args.verify:
         verify_conversion_tables(args.output_dir)
-    
-    print("\n" + "="*70)
-    print("💡 사용법:")
-    print("="*70)
-    print("""
-# GK2A 데이터 읽을 때 이 디렉토리 지정
-from gk2a_reader import GK2AReader
-
-reader = GK2AReader(conversion_table_dir=Path('./conversion_table'))
-data = reader.read_l1b_file('gk2a_ami_le1b_sw038_*.nc')
-print(f"물리값 범위: {data['data'].min():.2f} ~ {data['data'].max():.2f}")
-
-# 소문자 파일명으로 생성했으므로 자동으로 매칭됩니다:
-# sw038_con_bt.txt, ir112_con_bt.txt 등
-""")
