@@ -312,3 +312,46 @@ print(f"물리값 범위: {data['data'].min():.2f} ~ {data['data'].max():.2f}")
 # sw038_con_bt.txt, ir112_con_bt.txt 등
 
 PS E:\VS python\Wild Fire> 
+
+
+
+========================== 20260211
+PS E:\VS python\Wild Fire> python .\c1_extract_conversion_table.py '.\20190415_gk-2a ami conversion table_v3.0.xlsx' --output-dir ./conversion_table
+📖 Excel 파일 읽는 중: 20190415_gk-2a ami conversion table_v3.0.xlsx
+
+📊 채널별 Conversion Table 추출 중...
+  ✅ vi004: 2,048개 값 → vi004_con_alb.txt
+      범위: -0.011 ~ 1.148
+  ✅ vi005: 2,048개 값 → vi005_con_alb.txt
+      범위: -0.011 ~ 1.156
+  ✅ vi006: 4,096개 값 → vi006_con_alb.txt
+      범위: -0.012 ~ 1.208
+  ✅ vi008: 8,192개 값 → vi008_con_alb.txt
+      범위: -0.012 ~ 1.214
+  ✅ nr013: 4,096개 값 → nr013_con_alb.txt
+      범위: -0.012 ~ 1.225
+  ✅ nr016: 2,048개 값 → nr016_con_alb.txt
+      범위: -0.013 ~ 1.307
+  ✅ sw038: 16,345개 값 → sw038_con_bt.txt
+      범위: 152.770 ~ 400.010
+  ✅ wv063: 4,057개 값 → wv063_con_bt.txt
+      범위: 134.988 ~ 330.063
+  ✅ wv069: 8,153개 값 → wv069_con_bt.txt
+      범위: 119.961 ~ 330.030
+  ✅ wv073: 8,153개 값 → wv073_con_bt.txt
+      범위: 110.053 ~ 330.036
+  ✅ ir087: 8,153개 값 → ir087_con_bt.txt
+      범위: 110.006 ~ 330.041
+  ✅ ir096: 8,153개 값 → ir096_con_bt.txt
+      범위: 99.978 ~ 330.043
+  ✅ ir105: 8,153개 값 → ir105_con_bt.txt
+      범위: 100.001 ~ 330.053
+  ✅ ir112: 8,154개 값 → ir112_con_bt.txt
+      범위: 81.853 ~ 330.052
+  ✅ ir123: 8,155개 값 → ir123_con_bt.txt
+      범위: 86.582 ~ 330.055
+  ✅ ir133: 8,157개 값 → ir133_con_bt.txt
+      범위: 75.393 ~ 330.060
+
+✅ 완료: 16/16개 채널 추출
+📁 출력 디렉토리: E:\VS python\Wild Fire\conversion_table

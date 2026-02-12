@@ -278,30 +278,39 @@ class ImprovedFireFlowVisualizer:
             curr_data = self._read_pair(pair)
             if curr_data is None:
                 continue
-            
-            # 산불탐지 (개선된 알고리즘)
-            curr_fire_result = self._detect_fire(curr_data)
-            
-            # 이전 프레임 찾기
+
+            # ===== 2분 전 프레임(안정성/stability용) =====
+            prev_fire_mask = None
+            prev_data = None
+            prev_fire_result = None
+
             prev_timestamp = pair['timestamp'] - timedelta(minutes=time_delta_minutes)
             prev_pair = self._find_pair_by_time(pairs, prev_timestamp)
-            
-            flow_result = None
+
             if prev_pair is not None:
                 prev_data = self._read_pair(prev_pair)
                 if prev_data is not None:
-                    prev_fire_result = self._detect_fire(prev_data)
-                    
-                    # Optical Flow 계산
-                    flow_result = self.flow_calculator.calculate(
-                        prev_frame=prev_data['btd'],
-                        curr_frame=curr_data['btd'],
-                        prev_fire_mask=prev_fire_result['fire_mask'],
-                        sample_step=self.dense_sample_step,
-                        max_points=self.dense_max_points,
-                        feature_max_corners=self.feature_max_corners
-                    )
-            
+                    # 이전 프레임은 prev_fire_mask가 없으므로 fire_mask는 0일 수 있음.
+                    # 대신 fire_mask_raw를 stability 기준으로 사용.
+                    prev_fire_result = self._detect_fire(prev_data, prev_fire_mask=None)
+                    prev_fire_mask = prev_fire_result.get('fire_mask_raw', prev_fire_result.get('fire_mask'))
+
+            # ===== 현재 프레임 산불탐지: prev_fire_mask로 stability 적용 =====
+            curr_fire_result = self._detect_fire(curr_data, prev_fire_mask=prev_fire_mask)
+
+            # ===== Optical Flow =====
+            flow_result = None
+            if prev_data is not None and prev_fire_result is not None:
+                prev_fire_for_flow = prev_fire_result.get('fire_mask_raw', prev_fire_result.get('fire_mask'))
+                flow_result = self.flow_calculator.calculate(
+                    prev_frame=prev_data['btd'],
+                    curr_frame=curr_data['btd'],
+                    prev_fire_mask=prev_fire_for_flow,
+                    sample_step=self.dense_sample_step,
+                    max_points=self.dense_max_points,
+                    feature_max_corners=self.feature_max_corners
+                )
+
             # 시각화
             output_path = output_dir / f"fire_flow_{pair['timestamp'].strftime('%Y%m%d_%H%M')}.png"
             self._create_visualization(
@@ -332,22 +341,25 @@ class ImprovedFireFlowVisualizer:
         
         try:
             file_dict = {
-                'SW038': pair['swir_file'],
-                'IR112': pair['tir_file']
+                'sw038': pair['swir_file'],
+                'ir112': pair['tir_file']
             }
             
             # VIS/NIR 추가 (있으면)
             if pair.get('vis_file'):
-                file_dict['VI006'] = pair['vis_file']
+                file_dict['vi006'] = pair['vis_file']
             if pair.get('nir_file'):
-                file_dict['VI008'] = pair['nir_file']
+                file_dict['vi008'] = pair['nir_file']
             if pair.get('swir_ref_file'):
-                file_dict['NR013'] = pair['swir_ref_file']
+                file_dict['nr013'] = pair['swir_ref_file']
             
             data = batch_read_channels(
                 file_dict,
                 conversion_table_dir=self.conversion_table_dir
             )
+
+            lat = data.get('lat')
+            lon = data.get('lon')
             
             swir_bt = data.get('sw038')
             tir_bt = data.get('ir112')
@@ -362,7 +374,20 @@ class ImprovedFireFlowVisualizer:
                 w = min(swir_bt.shape[1], tir_bt.shape[1])
                 swir_bt = swir_bt[:h, :w]
                 tir_bt = tir_bt[:h, :w]
-            
+            else:
+                h, w = swir_bt.shape
+
+            def _crop(arr):
+                if arr is None:
+                    return None
+                return arr[:h, :w]
+
+            lat = _crop(lat)
+            lon = _crop(lon)
+            vis_ref = _crop(data.get('vi006'))
+            nir_ref = _crop(data.get('vi008'))
+            swir_ref = _crop(data.get('nr013'))
+
             # BTD 계산
             btd = swir_bt - tir_bt
             
@@ -370,11 +395,13 @@ class ImprovedFireFlowVisualizer:
                 'swir_bt': swir_bt.astype(np.float32),
                 'tir_bt': tir_bt.astype(np.float32),
                 'btd': btd.astype(np.float32),
-                'vis_ref': data.get('vi006'),
-                'nir_ref': data.get('vi008'),
-                'swir_ref': data.get('nr013'),
+                'vis_ref': vis_ref,
+                'nir_ref': nir_ref,
+                'swir_ref': swir_ref,
                 'filename': f"{pair['swir_file'].name}",
-                'time': ts
+                'time': ts,
+                'lat': lat,
+                'lon': lon
             }
             
             # 캐시 저장
@@ -390,180 +417,190 @@ class ImprovedFireFlowVisualizer:
             print(f"  ⚠️ 읽기 오류: {e}")
             return None
     
-    def _detect_fire(self, data: Dict) -> Dict:
-        """개선된 산불탐지 알고리즘"""
+    def _detect_fire(self, data: Dict, prev_fire_mask: Optional[np.ndarray] = None) -> Dict:
+        """ATBD 기반 산불탐지 (SZA + 2분 안정성 포함)"""
+
+        sza = None
+        if data.get('lat') is not None and data.get('lon') is not None and data.get('time') is not None:
+            try:
+                sza = self.fire_detector.compute_sza(data['time'], data['lat'], data['lon'])
+            except Exception:
+                sza = None
+
         result = self.fire_detector.detect_fire(
             swir_bt=data['swir_bt'],
             tir_bt=data['tir_bt'],
             vis_ref=data.get('vis_ref'),
             nir_ref=data.get('nir_ref'),
             swir_ref=data.get('swir_ref'),
-            sza=None,  # 계산 필요 시 추가
-            cloud_mask=None,  # L2 CLD 산출물 연동 필요
+            sza=sza,
+            cloud_mask=None,  # L2 CLD 산출물 연동 시 연결
             land_mask=None,
-            dem=None
+            dem=None,
+            prev_fire_mask=prev_fire_mask
         )
-        
+
         # BTD 추가
         result['btd'] = data['btd']
-        
+
         return result
-    
+
+
     def _create_visualization(self,
-                             data: Dict,
-                             fire_result: Dict,
-                             flow_result: Optional[Dict],
-                             output_path: Path,
-                             time_delta: int):
-        """6패널 시각화: 채널 + 산불탐지 단계 + Optical Flow"""
-        
-        fig = plt.figure(figsize=(18, 12))
-        gs = GridSpec(2, 3, figure=fig, hspace=0.3, wspace=0.3)
-        
-        # ===== Row 1: 채널 데이터 =====
-        
-        # 1. SW038
-        ax1 = fig.add_subplot(gs[0, 0])
-        im1 = ax1.imshow(data['swir_bt'], cmap='hot', vmin=250, vmax=350)
-        ax1.set_title('Ch07 - SW038 (3.83μm)\nBrightness Temperature', fontsize=11)
-        plt.colorbar(im1, ax=ax1, label='Temperature (K)', fraction=0.046)
-        
-        # 2. IR112
-        ax2 = fig.add_subplot(gs[0, 1])
-        im2 = ax2.imshow(data['tir_bt'], cmap='coolwarm', vmin=250, vmax=320)
-        ax2.set_title('Ch14 - IR112 (11.2μm)\nBrightness Temperature', fontsize=11)
-        plt.colorbar(im2, ax=ax2, label='Temperature (K)', fraction=0.046)
-        
-        # 3. BTD
-        ax3 = fig.add_subplot(gs[0, 2])
-        im3 = ax3.imshow(fire_result['btd'], cmap='RdYlBu_r', vmin=-10, vmax=30)
-        ax3.set_title('BTD (SW038 - IR112)', fontsize=11)
-        plt.colorbar(im3, ax=ax3, label='Temperature Diff (K)', fraction=0.046)
-        
-        # ===== Row 2: 산불탐지 결과 + Optical Flow =====
-        
-        # 4. 산불탐지 단계
-        ax4 = fig.add_subplot(gs[1, 0])
-        
-        # 단계별 마스크를 다른 색으로 표시
-        composite = np.zeros((*fire_result['fire_mask'].shape, 3), dtype=np.uint8)
-        
-        # 배경: BTD (회색조)
-        btd_norm = np.clip((fire_result['btd'] + 10) / 40 * 100, 0, 100).astype(np.uint8)
-        composite[:, :, 0] = btd_norm
-        composite[:, :, 1] = btd_norm
-        composite[:, :, 2] = btd_norm
-        
-        # 산불후보: 노란색
-        pot_mask = fire_result['pot_fire'].astype(bool)
-        composite[pot_mask] = [255, 255, 0]
-        
-        # Context Test 통과: 주황색
-        context_mask = fire_result['context_fire'].astype(bool)
-        composite[context_mask] = [255, 165, 0]
-        
-        # 구름 오탐지 제거: 파란색
-        cloud_rej = fire_result['rejected_cloud'].astype(bool)
-        composite[cloud_rej] = [0, 100, 255]
-        
-        # 도심지 오탐지 제거: 보라색
-        urban_rej = fire_result['rejected_urban'].astype(bool)
-        composite[urban_rej] = [200, 0, 255]
-        
-        # 최종 산불: 빨간색
-        fire_mask = fire_result['fire_mask'].astype(bool)
-        composite[fire_mask] = [255, 0, 0]
-        
-        ax4.imshow(composite)
-        ax4.set_title(
-            f"Wildfire Detection Steps\n"
-            f"Candidate:{fire_result['n_pot_fire']} | "
-            f"🟠Context:{fire_result['n_context_fire']}\n"
-            f"🔵Cloud Rejected:{fire_result['n_rejected_cloud']} | "
-            f"🟣Urban Rejected:{fire_result['n_rejected_urban']} | "
-            f"🔴Final:{fire_result['n_final_fire']}",
-            fontsize=10
-        )
-        
-        # 범례 추가
-        from matplotlib.patches import Patch
-        legend_elements = [
-            Patch(facecolor='yellow', label=f"Candidate ({fire_result['n_pot_fire']})"),
-            Patch(facecolor='orange', label=f"Context ({fire_result['n_context_fire']})"),
-            Patch(facecolor='blue', label=f"Cloud Rejected ({fire_result['n_rejected_cloud']})"),
-            Patch(facecolor='purple', label=f"Urban Rejected ({fire_result['n_rejected_urban']})"),
-            Patch(facecolor='red', label=f"Final Fire ({fire_result['n_final_fire']})")
-        ]
-        ax4.legend(handles=legend_elements, loc='upper right', fontsize=8)
-        
-        # 5. 최종 산불 (확대)
-        ax5 = fig.add_subplot(gs[1, 1])
-        ax5.imshow(fire_result['btd'], cmap='gray', alpha=0.7)
-        
-        fire_y, fire_x = np.where(fire_result['fire_mask'])
-        if fire_y.size > 0:
-            ax5.scatter(fire_x, fire_y, c='red', s=20, marker='x', linewidths=2, label='Fire')
-            ax5.legend(loc='upper right')
-        
-        ax5.set_title(f"Final Fire Pixels\nCount:{fire_result['n_final_fire']}", fontsize=11)
-        
-        # 6. Optical Flow
-        ax6 = fig.add_subplot(gs[1, 2])
-        
-        if flow_result is not None and flow_result.get('flow') is not None:
-            if flow_result.get('kind') == 'sparse':
-                ax6.imshow(fire_result['btd'], cmap='gray', alpha=0.7)
-                
-                points_old = flow_result.get('points_old')
-                points_new = flow_result.get('points_new')
-                
-                if points_old is not None and points_new is not None:
-                    for (x0, y0), (x1, y1) in zip(points_old, points_new):
-                        ax6.arrow(x0, y0, x1-x0, y1-y0,
-                                 head_width=3, head_length=3,
-                                 fc='lime', ec='lime', alpha=0.8, linewidth=1.5)
-                
-                title = f"Optical Flow ({flow_result.get('name', 'Sparse')})\n" \
-                        f"vs. {time_delta} min earlier | {len(points_old) if points_old is not None else 0}개 벡터"
-            else:
-                # Dense flow
-                flow = flow_result['flow']
-                mag = flow_result['magnitude']
-                angle = flow_result['angle']
-                
-                hsv = np.zeros((*flow.shape[:2], 3), dtype=np.uint8)
-                hsv[..., 0] = angle * 180 / np.pi / 2
-                hsv[..., 1] = 255
-                hsv[..., 2] = cv2.normalize(mag, None, 0, 255, cv2.NORM_MINMAX)
-                
-                rgb = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
-                ax6.imshow(rgb)
-                
-                # 샘플 벡터 표시
-                sample = flow_result.get('sparse_sample')
-                if sample and sample.get('points_old') is not None:
-                    for (x0, y0), (x1, y1) in zip(sample['points_old'], sample['points_new']):
-                        ax6.arrow(x0, y0, (x1-x0)*3, (y1-y0)*3,
-                                 head_width=3, head_length=3,
-                                 fc='white', ec='white', alpha=0.8, linewidth=1.5)
-                
-                title = f"Optical Flow ({flow_result.get('name', 'Dense')})\n" \
-                        f"vs. {time_delta} min earlier"
+                                data: Dict,
+                                fire_result: Dict,
+                                flow_result: Optional[Dict],
+                                output_path: Path,
+                                time_delta: int):
+            """6패널 시각화: 채널 + 산불탐지 단계 + Optical Flow"""
             
-            ax6.set_title(title, fontsize=11)
-        else:
-            ax6.imshow(fire_result['btd'], cmap='gray')
-            ax6.set_title('Optical Flow\n(No previous frame)', fontsize=11)
-        
-        # 전체 제목
-        fig.suptitle(
-            f"GK2A Wildfire Detection (Improved) + Optical Flow\n"
-            f"{data['filename']} | {data['time'].strftime('%Y-%m-%d %H:%M')}",
-            fontsize=14, fontweight='bold'
-        )
-        
-        plt.savefig(output_path, dpi=150, bbox_inches='tight')
-        plt.close()
+            fig = plt.figure(figsize=(18, 12))
+            gs = GridSpec(2, 3, figure=fig, hspace=0.3, wspace=0.3)
+            
+            # ===== Row 1: 채널 데이터 =====
+            
+            # 1. SW038
+            ax1 = fig.add_subplot(gs[0, 0])
+            im1 = ax1.imshow(data['swir_bt'], cmap='hot', vmin=250, vmax=350)
+            ax1.set_title('Ch07 - SW038 (3.83μm)\nBrightness Temperature', fontsize=11)
+            plt.colorbar(im1, ax=ax1, label='Temperature (K)', fraction=0.046)
+            
+            # 2. IR112
+            ax2 = fig.add_subplot(gs[0, 1])
+            im2 = ax2.imshow(data['tir_bt'], cmap='coolwarm', vmin=250, vmax=320)
+            ax2.set_title('Ch14 - IR112 (11.2μm)\nBrightness Temperature', fontsize=11)
+            plt.colorbar(im2, ax=ax2, label='Temperature (K)', fraction=0.046)
+            
+            # 3. BTD
+            ax3 = fig.add_subplot(gs[0, 2])
+            im3 = ax3.imshow(fire_result['btd'], cmap='RdYlBu_r', vmin=-10, vmax=30)
+            ax3.set_title('BTD (SW038 - IR112)', fontsize=11)
+            plt.colorbar(im3, ax=ax3, label='Temperature Diff (K)', fraction=0.046)
+            
+            # ===== Row 2: 산불탐지 결과 + Optical Flow =====
+            
+            # 4. 산불탐지 단계
+            ax4 = fig.add_subplot(gs[1, 0])
+            
+            # 단계별 마스크를 다른 색으로 표시
+            composite = np.zeros((*fire_result['fire_mask'].shape, 3), dtype=np.uint8)
+            
+            # 배경: BTD (회색조)
+            btd_norm = np.clip((fire_result['btd'] + 10) / 40 * 100, 0, 100).astype(np.uint8)
+            composite[:, :, 0] = btd_norm
+            composite[:, :, 1] = btd_norm
+            composite[:, :, 2] = btd_norm
+            
+            # 산불후보: 노란색
+            pot_mask = fire_result['pot_fire'].astype(bool)
+            composite[pot_mask] = [255, 255, 0]
+            
+            # Context Test 통과: 주황색
+            context_mask = fire_result['context_fire'].astype(bool)
+            composite[context_mask] = [255, 165, 0]
+            
+            # 구름 오탐지 제거: 파란색
+            cloud_rej = fire_result['rejected_cloud'].astype(bool)
+            composite[cloud_rej] = [0, 100, 255]
+            
+            # 도심지 오탐지 제거: 보라색
+            urban_rej = fire_result['rejected_urban'].astype(bool)
+            composite[urban_rej] = [200, 0, 255]
+            
+            # 최종 산불: 빨간색
+            fire_mask = fire_result['fire_mask'].astype(bool)
+            composite[fire_mask] = [255, 0, 0]
+            
+            ax4.imshow(composite)
+            ax4.set_title(
+                f"Wildfire Detection Steps\n"
+                f"Candidate:{fire_result['n_pot_fire']} | "
+                f"🟠Context:{fire_result['n_context_fire']}\n"
+                f"🔵Cloud Rejected:{fire_result['n_rejected_cloud']} | "
+                f"🟣Urban Rejected:{fire_result['n_rejected_urban']} | "
+                f"🔴Final:{fire_result['n_final_fire']}",
+                fontsize=10
+            )
+            
+            # 범례 추가
+            from matplotlib.patches import Patch
+            legend_elements = [
+                Patch(facecolor='yellow', label=f"Candidate ({fire_result['n_pot_fire']})"),
+                Patch(facecolor='orange', label=f"Context ({fire_result['n_context_fire']})"),
+                Patch(facecolor='blue', label=f"Cloud Rejected ({fire_result['n_rejected_cloud']})"),
+                Patch(facecolor='purple', label=f"Urban Rejected ({fire_result['n_rejected_urban']})"),
+                Patch(facecolor='red', label=f"Final Fire ({fire_result['n_final_fire']})")
+            ]
+            ax4.legend(handles=legend_elements, loc='upper right', fontsize=8)
+            
+            # 5. 최종 산불 (확대)
+            ax5 = fig.add_subplot(gs[1, 1])
+            ax5.imshow(fire_result['btd'], cmap='gray', alpha=0.7)
+            
+            fire_y, fire_x = np.where(fire_result['fire_mask'])
+            if fire_y.size > 0:
+                ax5.scatter(fire_x, fire_y, c='red', s=20, marker='x', linewidths=2, label='Fire')
+                ax5.legend(loc='upper right')
+            
+            ax5.set_title(f"Final Fire Pixels\nCount:{fire_result['n_final_fire']}", fontsize=11)
+            
+            # 6. Optical Flow
+            ax6 = fig.add_subplot(gs[1, 2])
+            
+            if flow_result is not None and flow_result.get('flow') is not None:
+                if flow_result.get('kind') == 'sparse':
+                    ax6.imshow(fire_result['btd'], cmap='gray', alpha=0.7)
+                    
+                    points_old = flow_result.get('points_old')
+                    points_new = flow_result.get('points_new')
+                    
+                    if points_old is not None and points_new is not None:
+                        for (x0, y0), (x1, y1) in zip(points_old, points_new):
+                            ax6.arrow(x0, y0, x1-x0, y1-y0,
+                                    head_width=3, head_length=3,
+                                    fc='lime', ec='lime', alpha=0.8, linewidth=1.5)
+                    
+                    title = f"Optical Flow ({flow_result.get('name', 'Sparse')})\n" \
+                            f"vs. {time_delta} min earlier | {len(points_old) if points_old is not None else 0}개 벡터"
+                else:
+                    # Dense flow
+                    flow = flow_result['flow']
+                    mag = flow_result['magnitude']
+                    angle = flow_result['angle']
+                    
+                    hsv = np.zeros((*flow.shape[:2], 3), dtype=np.uint8)
+                    hsv[..., 0] = angle * 180 / np.pi / 2
+                    hsv[..., 1] = 255
+                    hsv[..., 2] = cv2.normalize(mag, None, 0, 255, cv2.NORM_MINMAX)
+                    
+                    rgb = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
+                    ax6.imshow(rgb)
+                    
+                    # 샘플 벡터 표시
+                    sample = flow_result.get('sparse_sample')
+                    if sample and sample.get('points_old') is not None:
+                        for (x0, y0), (x1, y1) in zip(sample['points_old'], sample['points_new']):
+                            ax6.arrow(x0, y0, (x1-x0)*3, (y1-y0)*3,
+                                    head_width=3, head_length=3,
+                                    fc='white', ec='white', alpha=0.8, linewidth=1.5)
+                    
+                    title = f"Optical Flow ({flow_result.get('name', 'Dense')})\n" \
+                            f"vs. {time_delta} min earlier"
+                
+                ax6.set_title(title, fontsize=11)
+            else:
+                ax6.imshow(fire_result['btd'], cmap='gray')
+                ax6.set_title('Optical Flow\n(No previous frame)', fontsize=11)
+            
+            # 전체 제목
+            fig.suptitle(
+                f"GK2A Wildfire Detection (Improved) + Optical Flow\n"
+                f"{data['filename']} | {data['time'].strftime('%Y-%m-%d %H:%M')}",
+                fontsize=14, fontweight='bold'
+            )
+            
+            plt.savefig(output_path, dpi=150, bbox_inches='tight')
+            plt.close()
 
 
 def main():
@@ -572,11 +609,12 @@ def main():
     parser = argparse.ArgumentParser(
         description='천리안위성 2A호 산불탐지 (개선 버전) + Optical Flow'
     )
-    parser.add_argument('input_dir', type=Path, help='NetCDF 파일 디렉토리')
+    parser.add_argument('--input-dir', type=Path, default=Path('./files'),
+                       help='NetCDF 파일 위치 (기본값: ./files)')
     parser.add_argument('--output-dir', type=Path, default=Path('./output_improved'),
-                       help='출력 디렉토리 (기본값: ./output_improved)')
-    parser.add_argument('--conversion-table-dir', type=Path, default=Path('./conversion_table'),
-                       help='Conversion table 디렉토리')
+                       help='저장 위치 (기본값: ./output_improved)')
+    parser.add_argument('--conversion-dir', type=Path, default=Path('./conversion_table'),
+                       help='Conversion table 위치 (기본값: ./conversion_table)')
     
     parser.add_argument('--flow-method', type=str, default='farneback',
                        choices=list(OpticalFlowCalculator.METHODS.keys()),
@@ -608,7 +646,7 @@ def main():
     print(f"{'='*70}")
     print(f"입력 디렉토리: {args.input_dir}")
     print(f"출력 디렉토리: {args.output_dir}")
-    print(f"Conversion Table: {args.conversion_table_dir}")
+    print(f"Conversion Table: {args.conversion_dir}")
     print(f"발견된 pair: {len(pairs)}개")
     print(f"Optical Flow: {args.flow_method}")
     print(f"시간 간격: {args.time_delta}분")
@@ -617,7 +655,7 @@ def main():
     
     visualizer = ImprovedFireFlowVisualizer(
         flow_method=args.flow_method,
-        conversion_table_dir=args.conversion_table_dir,
+        conversion_table_dir=args.conversion_dir,
         dense_sample_step=args.dense_sample_step,
         dense_max_points=args.dense_max_points,
         feature_max_corners=args.feature_max_corners,
